@@ -15,6 +15,7 @@ if ROOT_DIR not in sys.path:
 from app.core.docstring_gen import generate_docstring
 from app.core.inserter import insert_docstring
 from app.core.ai_engine import analyze_function
+from app.core.ai_docstring_engine import generate_ai_docstring
 
 
 # ---------- PAGE CONFIG ----------
@@ -83,6 +84,9 @@ uploaded_file = st.file_uploader(
     type=["py"]
 )
 
+# ⭐ NEW — AI TOGGLE
+use_ai = st.toggle("Use AI-Generated Docstrings (Milestone 2)", value=True)
+
 generate = st.button("✨ Generate Docstrings")
 
 st.markdown('</div>', unsafe_allow_html=True)
@@ -98,22 +102,40 @@ if uploaded_file and generate:
         # Parse AST
         tree = ast.parse(code)
 
-        # Extract all functions
+        # Extract functions
         functions = [
             node for node in ast.walk(tree)
             if isinstance(node, ast.FunctionDef)
         ]
 
-        # Analyze + Insert docstrings
         for node in functions:
             func_data = analyze_function(node)
 
-            if not func_data["docstring"]:
-                doc = generate_docstring(func_data)
-                updated_code = insert_docstring(updated_code, func_data, doc)
+            # Skip if docstring exists
+            if func_data["docstring"]:
+                continue
 
-        # ---------- STATUS MESSAGE ----------
-        st.success("✨ Docstrings generated successfully!")
+            # ---------- AI MODE ----------
+            if use_ai:
+                try:
+                    doc = generate_ai_docstring(
+                        func_data,
+                        ast.unparse(node)
+                    )
+                except Exception:
+                    # fallback if API fails
+                    doc = generate_docstring(func_data)
+
+            # ---------- HEURISTIC MODE ----------
+            else:
+                doc = generate_docstring(func_data)
+
+            # Insert docstring safely
+            updated_code = insert_docstring(updated_code, func_data, doc)
+
+        # ---------- STATUS ----------
+        mode = "AI" if use_ai else "Heuristic"
+        st.success(f"✨ Docstrings generated successfully using {mode} mode!")
 
         # ---------- OUTPUT ----------
         col1, col2 = st.columns(2)
@@ -126,6 +148,7 @@ if uploaded_file and generate:
             st.markdown("### ⚡ Generated Code")
             st.code(updated_code, language="python")
 
+        # ---------- DOWNLOAD ----------
         st.download_button(
             "⬇ Download Updated File",
             data=updated_code,
